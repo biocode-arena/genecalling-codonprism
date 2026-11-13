@@ -1,0 +1,751 @@
+{
+  "schema_version": "toolrepo-flow/1",
+  "tool": "CodonPrism",
+  "category": "genecalling",
+  "source": {
+    "files": [
+      "build.sh",
+      "run.sh",
+      "src/codonprism.cpp"
+    ]
+  },
+  "author": {
+    "model": "gpt-6-astra",
+    "date": "2026-11-13"
+  },
+  "inputs": [
+    {
+      "id": "contigs",
+      "label": "Contigs",
+      "format": "FASTA",
+      "read": true
+    }
+  ],
+  "outputs": [
+    {
+      "id": "genes",
+      "label": "CDS calls",
+      "format": "GFF3"
+    }
+  ],
+  "stages": [
+    {
+      "id": "prepare",
+      "title": "Read and classify contigs",
+      "detail": "Read FASTA; compute reverse complements, GC and lengths to choose mixed, cellular or viral mode.",
+      "methods": [],
+      "condition": null,
+      "drops": null,
+      "reads": [
+        "contigs"
+      ],
+      "evidence": [
+        {
+          "file": "run.sh",
+          "lines": [
+            21,
+            21
+          ],
+          "snippet": "exec \"$BIN\" \"$GENOME\" \"$OUT_GFF\" \"$THREADS\""
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1787,
+            1789
+          ],
+          "snippet": "FILE* fp = std::fopen(path, \"rb\");"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1838,
+            1857
+          ],
+          "snippet": "rp[L - 1 - i] = 3 - b;"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1886,
+            1906
+          ],
+          "snippet": "(max_ctg_len <= 3000 && contigs.size() >= 60) ||"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1908,
+            1912
+          ],
+          "snippet": "if (total_bp > 0 && total_bp < 25000) genome_mode = MODE_MICRO_VIRAL;"
+        }
+      ]
+    },
+    {
+      "id": "stop_set",
+      "title": "Choose stop codons",
+      "detail": "Compare three stop sets using trial calls; mixed input or <15 kb uses TAA, TAG and TGA.",
+      "methods": [
+        "genetic_code_and_errors/translation_table_choice/score_selected_table",
+        "genetic_code_and_errors/translation_table_choice/declared_translation_table"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            53,
+            57
+          ],
+          "snippet": "if (c == CODON_TAG) return code != CODE_15;"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            53,
+            57
+          ],
+          "snippet": "if (c == CODON_TGA) return code != CODE_4_25;"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1696,
+            1697
+          ],
+          "snippet": "if (total_bp < 15000) return CODE_11;"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1703,
+            1742
+          ],
+          "snippet": "stats[c] = evaluate_genetic_code(contigs, global_gc, c, mode, code_preds[c]);"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1748,
+            1778
+          ],
+          "snippet": "best_code = (score4 >= score15) ? CODE_4_25 : CODE_15;"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1949,
+            1957
+          ],
+          "snippet": "bin_models[b] = get_cached_prior(bin_gc[b], CODE_11);"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            2017,
+            2029
+          ],
+          "snippet": "const CodingModel& pm = get_cached_prior(contigs[ci].gc, CODE_11);"
+        }
+      ]
+    },
+    {
+      "id": "seed",
+      "title": "Initialize GC priors",
+      "detail": "Initialize GC-based coding priors and start templates; mixed input uses 20 GC centres at 18–76 %.",
+      "methods": [
+        "model_training/self_training_on_input/heuristic_seed_model"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            120,
+            160
+          ],
+          "snippet": "pt.p_cod[c] = w * pos_p[0][b0] * pos_p[1][b1] * pos_p[2][b2];"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            288,
+            305
+          ],
+          "snippet": "PriorTables pt = compute_analytical_prior(gc, code);"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            288,
+            305
+          ],
+          "snippet": "copy_default_start_model(m, mode);"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1919,
+            1921
+          ],
+          "snippet": "CodingModel model = get_cached_prior(global_gc, best_code);"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1951,
+            1957
+          ],
+          "snippet": "bin_gc[b] = 0.18 + b * (0.58 / (N_BINS - 1));"
+        }
+      ]
+    },
+    {
+      "id": "gc_models",
+      "title": "Assign contigs to GC models",
+      "detail": "Use the nearest GC centre for prediction; fit bins with ≥20 kb of Gaussian-weighted input.",
+      "methods": [
+        "model_training/model_choice/gc_content_selection"
+      ],
+      "condition": "If mixed",
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1959,
+            1967
+          ],
+          "snippet": "if (d < best_d) { best_d = d; best_b = b; }"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1976,
+            1978
+          ],
+          "snippet": "int b = nearest_bin(contigs[ci].gc);"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1982,
+            1997
+          ],
+          "snippet": "float w = static_cast<float>(std::exp(-0.5 * diff * diff));"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1982,
+            1997
+          ],
+          "snippet": "if (active_bp >= 20000.0) {"
+        }
+      ]
+    },
+    {
+      "id": "reestimate",
+      "title": "Reestimate coding and starts",
+      "detail": "Predict and refit coding/start models; coding seeds need ≥180 nt and coding score ≥3.5.",
+      "methods": [
+        "model_training/self_training_on_input/iterative_reestimation"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1280,
+            1285
+          ],
+          "snippet": "if ((g.right - g.left + 1) >= 180 && g.coding_sc >= 3.5f) {"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1465,
+            1466
+          ],
+          "snippet": "if (tot.total_codons < 60.0) return m;"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1515,
+            1528
+          ],
+          "snippet": "if (tot.n_start_genes >= 12.0) {"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1926,
+            1939
+          ],
+          "snippet": "for (int iter = 0; iter < 2; ++iter) {"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1938,
+            1938
+          ],
+          "snippet": "model = train_model_from_genes(contigs, pass_preds, all_ones, global_gc, best_code, genome_mode, p1, true);"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1970,
+            1999
+          ],
+          "snippet": "bin_models[b] = train_model_from_genes("
+        }
+      ]
+    },
+    {
+      "id": "candidates",
+      "title": "Enumerate final candidates",
+      "detail": "Scan six frames to the next stop; minima: 90 nt stop-ended, 84 nt stopless, 96 nt open at both ends.",
+      "methods": [
+        "candidate_generation/orf_enumeration/six_frame_orf_scan",
+        "candidate_generation/sequence_edges/partial_genes_at_sequence_edges"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            60,
+            61
+          ],
+          "snippet": "return c == CODON_ATG || c == CODON_GTG || c == CODON_TTG;"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            818,
+            820
+          ],
+          "snippet": "const int min_double_open_len = 96;"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            911,
+            932
+          ],
+          "snippet": "int req_open5 = is_open_3p ? min_double_open_len : min_closed_len;"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1033,
+            1045
+          ],
+          "snippet": "if (cod >= 0 && is_stop_codon(cod, m_tr.code)) {"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1033,
+            1045
+          ],
+          "snippet": "process_orf(e_open, true);"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1090,
+            1097
+          ],
+          "snippet": "for (int sf = 0; sf < 6; ++sf) {"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1944,
+            1946
+          ],
+          "snippet": "run_contig_dp_ws(static_cast<int>(ci), contigs[ci], model, false, !use_ctg_omp, ws, final_preds[ci]);"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            2006,
+            2008
+          ],
+          "snippet": "run_contig_dp_ws(static_cast<int>(ci), contigs[ci], bin_models[b], false, false, ws, final_preds[ci]);"
+        }
+      ]
+    },
+    {
+      "id": "coding",
+      "title": "Score coding evidence",
+      "detail": "Sum three-phase, fifth-order Markov log ratios; correct local GC and mix in priors after training.",
+      "methods": [
+        "coding_model/markov_chain_models/fixed_order_periodic_markov"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            641,
+            648
+          ],
+          "snippet": "acc_tr0 += m_tr.hex_ll[ph[0]][rolling];"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            851,
+            868
+          ],
+          "snippet": "c_sc = logaddexp_d(c_tr - 0.1625, c_pr - 2.0402);"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            851,
+            853
+          ],
+          "snippet": "double null_adj_tr = local_gc_null_divergence(n_gc, n_acgt, tr_bg_gc);"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            879,
+            893
+          ],
+          "snippet": "c_sc -= 0.55 * (max_oth - c_tr_raw);"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1063,
+            1066
+          ],
+          "snippet": "const CodingModel* p_prior = (!pass1_mode && m.is_trained) ? &get_cached_prior(ctg.gc, m.code) : nullptr;"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1505,
+            1511
+          ],
+          "snippet": "m.hex_ll[phase][(ctx << 2) | b] = static_cast<float>(std::log(std::max(1e-6, p) / m.p_bg[b]));"
+        }
+      ]
+    },
+    {
+      "id": "viral_length",
+      "title": "Mix viral length evidence",
+      "detail": "Mix in GC-based stop-free-run evidence with log offsets −2.3026 or −2.3500.",
+      "methods": [
+        "coding_model/orf_length_statistics/stop_free_run_probability"
+      ],
+      "condition": "If trained viral",
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            726,
+            735
+          ],
+          "snippet": "return -n_cod * std::log(std::max(0.5, 1.0 - p_stop));"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            870,
+            875
+          ],
+          "snippet": "c_sc = logaddexp_d(c_sc, c_unb - 2.3026);"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            870,
+            875
+          ],
+          "snippet": "c_sc = logaddexp_d(c_sc, c_unb - 2.3500);"
+        }
+      ]
+    },
+    {
+      "id": "initiation",
+      "title": "Score translation starts",
+      "detail": "Combine start type, spacer-weighted five-mers, promoter signals and a −18–+14 nt weight matrix.",
+      "methods": [
+        "translation_initiation/upstream_motif_models/motif_bins_with_spacer",
+        "translation_initiation/upstream_motif_models/multi_class_start_signal_models",
+        "translation_initiation/upstream_motif_models/upstream_region_weight_matrix",
+        "translation_initiation/start_codon_model/start_codon_type_weights"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            341,
+            342
+          ],
+          "snippet": "float sc = m.start_w[start_type_idx(start_cod)];"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            372,
+            377
+          ],
+          "snippet": "if (val > 0.0f) val *= m.spacer_mult[spacer];"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            396,
+            403
+          ],
+          "snippet": "if (best_prom > -1e8f) motif_sc = std::max(motif_sc, m.leaderless_weight * best_prom);"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            405,
+            411
+          ],
+          "snippet": "if (b < 4) sc += m.start_pwm[off + 18][b];"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            951,
+            954
+          ],
+          "snippet": ": score_start_site(s_ptr, L, s0, scod, m_tr, motif_bonus);"
+        }
+      ]
+    },
+    {
+      "id": "shortlist",
+      "title": "Penalize and shortlist ORFs",
+      "detail": "Penalize competing frames and complete ORFs <234 nt; keep up to 10 starts per ORF plus its best start signal.",
+      "methods": [
+        "coding_model/orf_length_statistics/orf_length_distribution"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            963,
+            970
+          ],
+          "snippet": "float frac = static_cast<float>(234 - len) / 144.0f;"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            963,
+            970
+          ],
+          "snippet": "pen += short_scale * frac * frac;"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1004,
+            1018
+          ],
+          "snippet": "int keep = std::min<int>(static_cast<int>(order.size()), pass1_mode ? 2 : 10);"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1021,
+            1028
+          ],
+          "snippet": "if (!pass1_mode && !st_included && best_st_idx >= 0 && raws[best_st_idx].raw_tot >= min_keep_sc) {"
+        }
+      ]
+    },
+    {
+      "id": "chain",
+      "title": "Select final gene chains",
+      "detail": "Maximize chain scores by dynamic programming with strand-specific spacing and overlap terms.",
+      "methods": [
+        "gene_selection/global_optimisation/orf_chain_dynamic_programming",
+        "gene_selection/neighbour_terms/adjacent_gene_spacing_terms"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1102,
+            1108
+          ],
+          "snippet": "if (a.right != b.right) return a.right < b.right;"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1118,
+            1123
+          ],
+          "snippet": "const int MAX_SAME_OV = is_viral ? 105 : 84;"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1161,
+            1189
+          ],
+          "snippet": "trans = pk * (1.0f - static_cast<float>(gap) / (max_g + 5.0f));"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1193,
+            1202
+          ],
+          "snippet": "ws.dp[j] = best_prev + cj.total_sc;"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1218,
+            1226
+          ],
+          "snippet": "cur = ws.parent[cur];"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            1228,
+            1243
+          ],
+          "snippet": "if (prev.strand == cg.strand && p_stop == stop_coord) {"
+        }
+      ]
+    },
+    {
+      "id": "export",
+      "title": "Check and export CDS calls",
+      "detail": "If empty, rescue a standard-code candidate or a codon-trimmed contig; write CDS coordinates in GFF3.",
+      "methods": [],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            2015,
+            2017
+          ],
+          "snippet": "if (total_preds == 0 && !contigs.empty()) {"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            2024,
+            2034
+          ],
+          "snippet": "const CodingModel& pm = get_cached_prior(contigs[ci].gc, CODE_11);"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            2037,
+            2046
+          ],
+          "snippet": "best_r = static_cast<int>(contigs[ci].seq.size()) - rem;"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            2055,
+            2055
+          ],
+          "snippet": "FILE* out = std::fopen(out_gff, \"wb\");"
+        },
+        {
+          "file": "src/codonprism.cpp",
+          "lines": [
+            2068,
+            2075
+          ],
+          "snippet": "cname, g.left, g.right, g.score, g.strand, gene_id++,"
+        }
+      ]
+    }
+  ],
+  "rows": [
+    [
+      "prepare"
+    ],
+    [
+      "stop_set"
+    ],
+    [
+      "seed"
+    ],
+    [
+      "gc_models"
+    ],
+    [
+      "reestimate"
+    ],
+    [
+      "candidates"
+    ],
+    [
+      "coding"
+    ],
+    [
+      "viral_length"
+    ],
+    [
+      "initiation"
+    ],
+    [
+      "shortlist"
+    ],
+    [
+      "chain"
+    ],
+    [
+      "export"
+    ]
+  ],
+  "loops": [
+    {
+      "first_row": 4,
+      "last_row": 4,
+      "label": "2 prediction–training rounds"
+    }
+  ],
+  "bypass": []
+}

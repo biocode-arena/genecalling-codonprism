@@ -1,0 +1,26 @@
+{
+  "flow_has_accent_key": true,
+  "flow_stage_count": 12,
+  "flow_stage_titles": [
+    "Read and classify contigs",
+    "Choose stop codons",
+    "Initialize GC priors",
+    "Assign contigs to GC models",
+    "Reestimate coding and starts",
+    "Enumerate final candidates",
+    "Score coding evidence",
+    "Mix viral length evidence",
+    "Score translation starts",
+    "Penalize and shortlist ORFs",
+    "Select final gene chains",
+    "Check and export CDS calls"
+  ],
+  "tool": "CodonPrism",
+  "category": "genecalling",
+  "ontology_task": "genecalling",
+  "feed_date": "2026-11-13",
+  "ontology_row_count": 34,
+  "tool_method_count": 16,
+  "ontology_outside_count": 1,
+  "ontology_alt": "CodonPrism ranks 2 of 21 in genecalling (Combined 93.0, SOTA baseline 83.1). It uses 16 ontology methods; 1 is outside the reference library (1 published in field)."
+}
